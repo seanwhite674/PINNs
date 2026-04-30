@@ -19,8 +19,11 @@ import plotly.graph_objects as go
 def burgers_fdm(a, b, T, dx, dt, nu, u0_func, uL, uR):
 
     ## Grid to solve on
-    x = np.arange(a, b, dx)
-    t = np.arange(0, T, dt)
+    Nx = int((b - a)/dx) + 1
+    Nt = int(T/dt) + 1
+
+    x = np.linspace(a, b, Nx)
+    t = np.linspace(0, T, Nt)
 
     Nx = len(x)
     Nt = len(t)
@@ -62,23 +65,54 @@ def burgers_fdm(a, b, T, dx, dt, nu, u0_func, uL, uR):
     return x, t, u
 
 
+# class MLP(nn.Module):
+#     def __init__(self):
+#         super().__init__()
+#         self.fc1 = nn.Linear(2, 50, bias=True)
+#         self.fc2 = nn.Linear(50, 100, bias=True)
+#         self.fc3 = nn.Linear(100, 20, bias=True)
+#         self.fc4 = nn.Linear(20, 1,bias = True )
+#         self.tanh = nn.Tanh()
+#         self.sigmoid = nn.Sigmoid()
+
+#     def forward(self, x, t):
+#         input = torch.cat([x,t],axis=1)
+#         h = self.tanh(self.fc1(input))
+#         h2 = self.tanh(self.fc2(h))
+#         h3 = self.tanh(self.fc3(h2))
+#         out = self.fc4(h3)
+#         return out  
+
+
 class MLP(nn.Module):
-    def __init__(self):
+    def __init__(self, input_dim=2, output_dim=1, width=50, depth=3, activation=nn.Tanh):
+        """
+        width  = neurons per hidden layer
+        depth  = number of hidden layers
+        """
+
         super().__init__()
-        self.fc1 = nn.Linear(2, 50, bias=True)
-        self.fc2 = nn.Linear(50, 100, bias=True)
-        self.fc3 = nn.Linear(100, 20, bias=True)
-        self.fc4 = nn.Linear(20, 1,bias = True )
-        self.tanh = nn.Tanh()
-        self.sigmoid = nn.Sigmoid()
+
+        layers = []
+
+        # Input layer
+        layers.append(nn.Linear(input_dim, width))
+        layers.append(activation())
+
+        # Hidden layers
+        for _ in range(depth - 1):
+            layers.append(nn.Linear(width, width))
+            layers.append(activation())
+
+        # Output layer
+        layers.append(nn.Linear(width, output_dim))
+
+        self.net = nn.Sequential(*layers)
+
 
     def forward(self, x, t):
         input = torch.cat([x,t],axis=1)
-        h = self.tanh(self.fc1(input))
-        h2 = self.tanh(self.fc2(h))
-        h3 = self.tanh(self.fc3(h2))
-        out = self.fc4(h3)
-        return out  
+        return self.net(input)
     
 def derivatives(x, y):
     y_x = torch.autograd.grad(y.sum(), x, create_graph=True)[0]
@@ -89,8 +123,8 @@ def derivatives(x, y):
 
 def training_data(a,b,T,Nx,Nt):
 
-    x = torch.linspace(-1.0, 1.0, Nx)         
-    t = torch.linspace(0.0, 1.0, Nt)
+    x = torch.linspace(a, b, Nx)         
+    t = torch.linspace(0.0, T, Nt)
 
     T_grid, X_grid = torch.meshgrid(t, x, indexing='ij')   # both shape (Nt,Nx)
 
@@ -133,15 +167,18 @@ def training_data(a,b,T,Nx,Nt):
 def u_init(x,nu):    
     return -torch.tanh(x/nu) 
 
-def train(model, epochs=2000, lr=1e-3, gamma=10, seed = 0,nu=0.15,  a = -1, b = 1, T = 1, uL = 1, uR = -1, u0 = u_init , Nx =100, Nt =100,  verbose = True):
+def train(model, epochs=2000, lr=1e-3, gamma=10, seed = 0,nu=0.15,  a = -1, b = 1, T_end = 1, uL = 1, uR = -1, u0 = u_init , Nx =100, Nt =100,  verbose = True):
     torchseed = torch.manual_seed(seed)
     npseed = np.random.seed(seed)
     optimizer = optim.Adam(model.parameters(), lr=lr)
 
     loss_history = []
+    pde_loss = []
+    ic_loss = []
+    bc_loss = []
 
 
-    X_ic,T_ic, X_bc_left,T_bc_left,X_bc_right, T_bc_right,X_interior,T_interior = training_data(a,b,T,Nx,Nt)
+    X_ic,T_ic, X_bc_left,T_bc_left,X_bc_right, T_bc_right,X_interior,T_interior = training_data(a,b,T_end,Nx,Nt)
     
 
     model.train()
@@ -183,8 +220,88 @@ def train(model, epochs=2000, lr=1e-3, gamma=10, seed = 0,nu=0.15,  a = -1, b = 
         optimizer.step()   ### makes the step decided by optimiser here SGD
         running += loss.item()
         loss_history.append(float(loss.item()))
+        pde_loss.append(PDE_Loss.item())
+        ic_loss.append(IC_Loss.item())
+        bc_loss.append(BC_Loss.item())
+        
 
         if verbose:
             print(f"Epoch {epoch+1}/{epochs} - loss: {running}")
             
-    return model, loss_history
+    return model, loss_history ,pde_loss, ic_loss, bc_loss
+
+
+def ubar(model,X, T, a=-1,b=1,T_end=1,uL=0,uR=0,Nt = 100, Nx = 100,nu =1 ,u0=u_init):
+    #### This function is manually setting the boundaries so the NN is only learning internal grid points
+    #### we must define a u_hat_L = model(at x = a,t) also u_hat_R = model( at x = b, t)
+    #### then also must defined u_hat_0 = model(x, t=0)
+
+    x_a = a*torch.ones_like(X)
+    x_b = b*torch.ones_like(X)
+
+    t_0 = torch.zeros_like(T)
+
+    u_hat_L = model(x_a,T)
+    u_hat_R = model(x_b,T)
+    u_hat0 = model(X,t_0)
+    u_hat0_a = model(x_a,t_0)
+    u_hat0_b = model(x_b,t_0)
+
+    u_init0 = u0(X,nu)
+    u_init_a = u0(x_a,nu)
+    u_init_b = u0(x_b,nu)
+
+    u_hat = model(X,T)
+
+    u_bar = u_hat + (u_init0-u_hat0) +(b-X)/(b-a)*(uL - u_hat_L)+(X-a)/(b-a)*(uR - u_hat_R) - (b-X)/(b-a)*(u_init_a - u_hat0_a) - \
+        (X-a)/(b-a)*(u_init_b - u_hat0_b)
+
+    return u_bar
+
+
+def u_bar_train(model, epochs=2000, lr=1e-3, gamma = 0, seed = 0,nu=0.15,  a = -1, b = 1, T_end = 1, uL = 1, uR = -1, u0 = u_init , Nx =100, Nt =100,  verbose = True):
+    x = torch.linspace(a, b, Nx)         
+    t = torch.linspace(0.0, T_end, Nt)
+
+    T_grid, X_grid = torch.meshgrid(t, x, indexing='ij')   # both shape (Nt,Nx)
+
+    X = X_grid.reshape(-1, 1).requires_grad_(True)
+    T = T_grid.reshape(-1, 1).requires_grad_(True)
+
+    torchseed = torch.manual_seed(seed)
+    npseed = np.random.seed(seed)
+    optimizer = optim.Adam(model.parameters(), lr=lr)
+
+    loss_history = []
+
+    model.train()
+    for epoch in range(epochs):
+        running = 0.0   ### monitors the loss per epoch    
+        optimizer.zero_grad()  ### 0 the gradient each iteration
+
+        u_bar = ubar(model,X,T,a,b,T_end,uL,uR,Nt, Nx,nu ,u0)
+
+        ##### Internal PDE Residual
+
+        u_bar_x, u_bar_xx = derivatives(X,u_bar)
+        u_bar_t,_ = derivatives(T,u_bar)
+
+        pred_PDE = u_bar_t + u_bar*u_bar_x - nu*u_bar_xx    
+
+        true_PDE = 0
+        PDE_Consistency_Err = pred_PDE - true_PDE
+
+
+        PDE_Loss = 1/(len(X))*torch.sum(PDE_Consistency_Err**2)
+
+        loss = PDE_Loss
+        
+        loss.backward()  ### computes the gradient of the loss
+        optimizer.step()   ### makes the step decided by optimiser here SGD
+        running += loss.item()
+        loss_history.append(float(loss.item()))
+        
+        if verbose:
+            print(f"Epoch {epoch+1}/{epochs} - loss: {running}")
+            
+    return model, loss_history 

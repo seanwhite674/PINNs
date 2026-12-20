@@ -16,62 +16,40 @@ A systematic empirical study diagnosing **three fundamental failure modes** of P
 
 ---
 
-## Headline Benchmark Results
+## Visual Walkthrough
 
-All multi-seed results are reported as mean $\pm$ standard deviation over 5 random seeds (exact figures from [`Paper/main.tex`](Paper/main.tex)).
+### PINN Architecture: Soft vs. Hard Constraints
 
-### 1. Heat Equation — Frequency & Constraint Comparison
+Given $\mathcal{N}[u(\mathbf{x})] = f(\mathbf{x})$ on $\Omega$ with boundary/initial conditions $\mathcal{C}[u(\mathbf{x})] = g(\mathbf{x})$ on $\Gamma$:
 
-| $n$ | Constraint | Residual Error | Relative $L^2$ Error ↓ | Training Time (s) |
-|---:|---|---:|---:|---:|
-| 1 | Soft | $1.33 \times 10^{-3} \pm 6.55 \times 10^{-4}$ | $6.29 \times 10^{-3} \pm 2.31 \times 10^{-3}$ | $49.7 \pm 1.5$ |
-| 1 | Corrective Hard | $2.12 \times 10^{-5} \pm 1.06 \times 10^{-5}$ | $1.83 \times 10^{-3} \pm 2.43 \times 10^{-3}$ | $121.0 \pm 0.9$ |
-| 1 | Multiplicative Hard | $\mathbf{5.77 \times 10^{-6} \pm 2.12 \times 10^{-6}}$ | $\mathbf{4.40 \times 10^{-4} \pm 6.61 \times 10^{-5}}$ | $53.7 \pm 0.8$ |
-| 4 | Soft | $6.40 \times 10^{-2} \pm 1.79 \times 10^{-2}$ | $9.05 \times 10^{-2} \pm 1.70 \times 10^{-2}$ | $48.7 \pm 1.1$ |
-| 4 | Corrective Hard | $\mathbf{4.53 \times 10^{-2} \pm 1.67 \times 10^{-3}}$ | $\mathbf{8.58 \times 10^{-2} \pm 3.69 \times 10^{-2}}$ | $122.1 \pm 0.9$ |
-| 4 | Multiplicative Hard | $6.58 \times 10^{0} \pm 1.56 \times 10^{0}$ | $1.88 \times 10^{0} \pm 3.25 \times 10^{-1}$ | $52.2 \pm 0.3$ |
-| 8 | Soft | $\mathbf{2.86 \times 10^{-1} \pm 1.82 \times 10^{-1}}$ | $\mathbf{8.60 \times 10^{-1} \pm 1.91 \times 10^{-1}}$ | $49.0 \pm 1.2$ |
-| 8 | Corrective Hard | $2.84 \times 10^{2} \pm 1.31 \times 10^{2}$ | $7.71 \times 10^{0} \pm 8.71 \times 10^{-1}$ | $122.6 \pm 2.1$ |
-| 8 | Multiplicative Hard | $4.82 \times 10^{2} \pm 8.80 \times 10^{1}$ | $7.96 \times 10^{0} \pm 1.36 \times 10^{0}$ | $52.6 \pm 1.2$ |
+- **Soft constraint:** $\hat{u}_\theta(\mathbf{x}) = N(\mathbf{x}; \theta)$, minimising $\mathcal{L}_{\mathrm{soft}} = \mathcal{L}_r + \sum_i \gamma_i \mathcal{L}_i$.
+- **Hard constraint:** $\bar{u}_\theta(\mathbf{x}) = T(\mathbf{x}, N(\mathbf{x}; \theta))$, satisfying $\Gamma$ exactly by construction (corrective or multiplicative ansatz) so that $\mathcal{L}_{\mathrm{hard}} = \mathcal{L}_r$.
 
-### 2. Oscillatory Heat Equation ($n = 8$, 5 Seeds)
+![Soft- and hard-constraint PINN schematic](assets/pinn_architecture.png)
 
-| Model | Final PDE Loss ↓ | Relative $L^2$ Error ↓ |
-|---|---:|---:|
-| Plain PINN | $2.86 \times 10^{-1} \pm 1.82 \times 10^{-1}$ | $8.60 \times 10^{-1} \pm 1.91 \times 10^{-1}$ |
-| **Spatio-Temporal Fourier Feature PINN** | $\mathbf{6.29 \times 10^{-5} \pm 3.23 \times 10^{-5}}$ | $\mathbf{1.42 \times 10^{-2} \pm 7.19 \times 10^{-3}}$ |
+### 1. Gradient Imbalance — Dirichlet ODE ($y^{\prime\prime}(x) = -2$)
 
-### 3. Convection-Dominated Transport ($\beta = 30$)
+![ODE residual and BC loss comparison across gamma values](assets/ode_gamma_stiffness.png)
 
-| Method | Residual Loss | Relative $L^2$ Error ↓ |
-|---|---:|---:|
-| Plain PINN (representative run) | $2.15 \times 10^{-3}$ | $1.37 \times 10^{0}$ |
-| **Curriculum PINN (5 seeds)** | $1.55 \times 10^{-2} \pm 2.20 \times 10^{-2}$ | $\mathbf{3.38 \times 10^{-1} \pm 1.50 \times 10^{-1}}$ |
+> Increasing fixed $\gamma$ slows residual convergence and induces severe oscillations in $\mathcal{L}_{\mathrm{BC}}$. The hard-constraint formulation avoids this competition entirely.
 
-> Notably, curriculum training achieves substantially higher global solution accuracy despite a slightly larger mean PDE residual — highlighting that low residual loss alone does not guarantee accurate wave propagation in advection-dominated regimes.
+![Zoomed loss and gradient norms for gamma=1000](assets/ode_gradient_imbalance.png)
 
----
+> Even when $\mathcal{L}_{\mathrm{BC}} \ll \mathcal{L}_r$, the scaled boundary gradient $\lVert \gamma \nabla_\theta \mathcal{L}_{\mathrm{BC}} \rVert_2$ repeatedly dominates parameter updates.
 
-## Methodology
-
-### Soft vs. Hard Constraint Formulations
-
-Given a differential equation $\mathcal{N}[u(\mathbf{x})] = f(\mathbf{x})$ on $\Omega$ with boundary/initial constraints $\mathcal{C}[u(\mathbf{x})] = g(\mathbf{x})$ on $\Gamma$:
-
-- **Soft-constraint PINN:** $\hat{u}_\theta(\mathbf{x}) = N(\mathbf{x}; \theta)$, minimising $\mathcal{L}_{\mathrm{soft}} = \mathcal{L}_r + \sum_i \gamma_i \mathcal{L}_i$.
-- **Hard-constraint PINN:** $\bar{u}_\theta(\mathbf{x}) = T(\mathbf{x}, N(\mathbf{x}; \theta))$, satisfying $\Gamma$ exactly by construction (either corrective or multiplicative ansatz) so that $\mathcal{L}_{\mathrm{hard}} = \mathcal{L}_r$.
-
-### Adaptive Penalty Annealing
-
-To eliminate stiff gradient imbalance when $\gamma$ is fixed too large, the penalty weight is updated dynamically from gradient statistics via an exponential moving average ($\beta = 0.9$, every 10 iterations):
+To eliminate stiff gradient imbalance without hand-tuning $\gamma$, we update the penalty dynamically from gradient statistics via an exponential moving average ($\beta = 0.9$, every 10 iterations):
 
 $$
 \hat{\gamma} = \frac{\max_\theta \lvert \nabla_\theta \mathcal{L}_r(\theta_n) \rvert}{\mathrm{mean}_\theta \lvert \nabla_\theta \mathcal{L}_{\mathrm{BC}}(\theta_n) \rvert}, \qquad \gamma \leftarrow \beta \gamma + (1 - \beta)\hat{\gamma}.
 $$
 
-### Spatio-Temporal Fourier Feature Embeddings
+![Adaptive annealing evolution of gamma, loss, and gradient norms](assets/ode_annealed_gamma.png)
 
-To overcome spectral bias on multi-scale solutions such as $u(x,t) = e^{-t}\sin(8\pi x)$, spatial and temporal coordinates are embedded with separate Gaussian Fourier maps ($\sigma_x = 4, \sigma_t = 1$, 100 features each):
+> Adaptive EMA annealing keeps residual and boundary gradient norms balanced throughout training, yielding smooth convergence.
+
+### 2. Spectral Bias — Oscillatory Heat Equation ($n = 8$)
+
+Standard PINNs degrade sharply with spatial frequency $n$ — soft-constraint relative $L^2$ error rises from $6.29 \times 10^{-3}$ at $n = 1$ to $8.60 \times 10^{-1}$ at $n = 8$ (and hard-constraint formulations degrade even further). To mitigate NTK spectral bias on $u(x,t) = e^{-t}\sin(8\pi x)$, spatial and temporal coordinates are embedded with separate Gaussian Fourier maps ($\sigma_x = 4, \sigma_t = 1$, 100 features each) and fused multiplicatively after shared MLP layers (introducing **no extra trainable parameters**):
 
 $$
 \gamma_x(x) = \begin{bmatrix}
@@ -87,51 +65,23 @@ $$
 H(x,t) = H_x(x) \odot H_t(t).
 $$
 
-The shared-layer representations are fused via elementwise multiplication before a linear output layer, introducing **no extra trainable parameters** relative to the baseline MLP.
-
-### Curriculum Learning for Convection-Dominated Transport ($\beta = 30$)
-
-The transport velocity $\beta$ is ramped linearly across training stages from $\beta = 1$ (smooth, well-conditioned basin) up to $\beta = 30$ (25,000 total epochs, 2,500 epochs per stage), steering parameters into a favourable basin before entering the non-convex transport-dominated regime.
-
----
-
-## Visual Results
-
-### PINN Architecture: Soft vs. Hard Constraints
-
-![Soft- and hard-constraint PINN schematic](assets/pinn_architecture.png)
-
-### Failure Mode 1: Gradient Imbalance on the Dirichlet ODE
-
-![ODE residual and BC loss comparison across gamma values](assets/ode_gamma_stiffness.png)
-
-> Increasing fixed $\gamma$ slows residual convergence and induces severe oscillations in $\mathcal{L}_{\mathrm{BC}}$. The hard-constraint formulation avoids this competition entirely.
-
-![Zoomed loss and gradient norms for gamma=1000](assets/ode_gradient_imbalance.png)
-
-> Even when $\mathcal{L}_{\mathrm{BC}} \ll \mathcal{L}_r$, the scaled boundary gradient $\lVert \gamma \nabla_\theta \mathcal{L}_{\mathrm{BC}} \rVert_2$ repeatedly dominates parameter updates.
-
-![Adaptive annealing evolution of gamma, loss, and gradient norms](assets/ode_annealed_gamma.png)
-
-> Adaptive EMA annealing keeps residual and boundary gradient norms balanced throughout training, yielding smooth convergence.
-
-### Failure Mode 2: Spectral Bias on the Oscillatory Heat Equation ($n = 8$)
-
 ![Spatio-temporal Fourier Feature PINN architecture](assets/fourier_feature_architecture.png)
 
 ![Plain PINN vs Fourier Feature PINN on the n=8 heat equation](assets/heat_fourier_features.png)
 
-> Cross-sections averaged over 5 seeds: the plain PINN collapses toward an overly smooth low-frequency mode, whereas the spatio-temporal Fourier Feature PINN tracks the exact oscillatory solution across all times (`0.860 → 0.0142` rel. $L^2$ error).
+> Cross-sections averaged over 5 seeds: the plain PINN collapses toward an overly smooth low-frequency mode, whereas the spatio-temporal Fourier Feature PINN tracks the exact oscillatory solution across all times — cutting relative $L^2$ error **60×** (`0.860 → 0.0142 ± 0.0072`) and PDE residual **4,500×** (`2.86e-1 → 6.29e-5`).
 
-### Failure Mode 3: Non-Convex Landscapes on Convection-Dominated Transport
+### 3. Non-Convex Transport Landscapes — 1-D Convection ($\beta = 30$)
 
 ![Hessian-eigenvector loss landscapes for beta=1, 10, 30](assets/convection_loss_landscapes.png)
 
 > Loss landscapes along the two dominant Hessian eigenvectors as $\beta$ increases from $1$ to $30$, transitioning from a smooth basin to a sharply curved, irregular surface.
 
+Ramping the transport velocity linearly from $\beta = 1$ to $\beta = 30$ (25,000 total epochs, 2,500 epochs per stage) steers optimisation into a favourable basin before entering the stiff advection-dominated regime:
+
 ![Plain PINN vs Curriculum PINN at beta=30](assets/convection_curriculum.png)
 
-> Ramping $\beta$ linearly across training stages recovers coherent wave propagation at $\beta = 30$, cutting relative $L^2$ error from `1.37` to `0.338`.
+> Curriculum training recovers coherent wave propagation at $\beta = 30$, cutting relative $L^2$ error **4×** (`1.37 → 0.338 ± 0.150` over 5 seeds) despite a slightly higher mean PDE residual (`1.55e-2` vs. `2.15e-3`) — illustrating that low residual loss alone does not guarantee global accuracy in transport-dominated PDEs.
 
 ---
 
@@ -153,7 +103,7 @@ The transport velocity $\beta$ is ramped linearly across training stages from $\
 │   ├── 07_convection_curriculum_learning.ipynb      # Curriculum learning sweep up to beta=30
 │   └── 08_burgers_fdm_vs_pinn.ipynb                 # Viscous Burgers' FDM vs PINN comparison
 ├── assets/                     # Curated figures rendered in this README
-├── Paper/                      # Full Oxford M.Sc. case study LaTeX source & figures
+├── Paper/                      # Full Oxford M.Sc. case study LaTeX source & benchmark tables
 ├── pyproject.toml
 └── requirements.txt
 ```
@@ -168,4 +118,4 @@ pip install -r requirements.txt
 pip install -e .
 ```
 
-All notebooks in `notebooks/` have saved outputs stripped for cleanliness and import cleanly from `src/`. The full LaTeX report is in [`Paper/main.tex`](Paper/main.tex).
+All notebooks in `notebooks/` have saved outputs stripped for cleanliness and import cleanly from `src/`. Full benchmark tables and derivations are in [`Paper/main.tex`](Paper/main.tex).

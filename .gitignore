@@ -1,0 +1,40 @@
+# Environments
+.venv/
+venv/
+
+# Python & packaging
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+build/
+dist/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Checkpoints & arrays
+*.pt
+*.pth
+*.npy
+*.npz
+
+# Generated figures (keep curated portfolio assets)
+*.png
+*.pdf
+!assets/
+!assets/*.png
+
+# LaTeX build artifacts
+*.aux
+*.bbl
+*.blg
+*.log
+*.out
+*.toc
+*.synctex.gz
+.overleaf/
+
+# OS files
+.DS_Store
+Thumbs.db

@@ -1,6 +1,6 @@
 # Numerical Solution of Differential Equations Using Physics-Informed Neural Networks
 
-> Repository for my **Distinction** M.Sc. Scientific Computing case study in Mathematical Modelling and Scientific Computing at the University of Oxford.
+> Repository for my Scientific Computing case study completed as part of my M.Sc. in Mathematical Modelling and Scientific Computing at the University of Oxford, in which I received a **Distinction**.
 
 A systematic empirical study diagnosing **three fundamental failure modes** of Physics-Informed Neural Networks (PINNs) — **optimisation gradient imbalance**, **spectral bias**, and **non-convex transport loss landscapes** — across canonical ODE and PDE benchmarks, paired with targeted algorithmic remedies implemented in PyTorch.
 

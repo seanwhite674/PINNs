@@ -1,0 +1,1057 @@
+\documentclass[12pt,a4paper]{article}
+
+\setlength{\topmargin}{0.0in}
+\setlength{\oddsidemargin}{0.33in}
+\setlength{\textheight}{9.0in}
+\setlength{\textwidth}{6.0in}
+\renewcommand{\baselinestretch}{1.25}
+
+\usepackage{hyperref}
+\usepackage{amsmath}
+\usepackage{amsthm}
+\usepackage{amssymb}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{algorithm}
+\usepackage{xcolor}
+\usepackage{algpseudocode}
+\usepackage[skip=4pt]{caption}
+\usepackage{tikz}
+\usepackage[font=small, labelfont=bf]{caption}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{multirow}
+
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{definition}{Definition}
+\newtheorem{proposition}{Proposition}
+\newtheorem{corollary}{Corollary}[section]
+
+\newcommand{\comebackto}[1]{%
+  \textcolor{red}{\textbf{[COME BACK TO: #1]}}%
+}
+\usepackage{hyperref}
+
+
+
+
+\title{Title of Special Topic}
+\author{Lecture Course}
+\date{Candidate Number: xxxxxx}
+
+\begin{document}
+
+
+\begin{titlepage}
+    \centering
+
+    \vspace*{2cm}
+
+    {\LARGE
+    Numerical Solution of Differential Equations \\
+    Using Neural Networks 
+    \par}
+
+    \vspace{2cm}
+
+    {\large
+    % Author:\par
+    \vspace{0.5cm}
+    Candidate Number: 	1104624
+    \par}
+
+    \vspace{2cm}
+
+    {\large
+    Document: MSc Scientific Computing Case Study\par
+    Subject: Scientific Computing Case Study\par
+    Lecturer: Dr Kathryn Gillow\par
+    Institution: University of Oxford\par
+    Department: Mathematical Institute
+    \par}
+
+    \vspace{3cm} 
+
+    % --- Oxford logo ---
+    \includegraphics[width=0.65\linewidth]{logo.png}
+    
+\end{titlepage}
+
+\thispagestyle{empty}
+
+\newpage
+\setcounter{page}{1}
+
+
+\section{Introduction}
+Neural networks have achieved remarkable success across a wide range of scientific and engineering applications. Originally developed for tasks such as computer vision and natural language processing, deep learning methods are increasingly being applied to scientific computing, including the numerical solution of ordinary and partial differential equations. Among these approaches, Physics-Informed Neural Networks (PINNs) have emerged as a promising framework in which governing physical laws are embedded directly into the training objective through the loss function, first introduced in \cite{PINNS_foundational}.
+
+In this work, we investigate several neural network formulations for solving differential equations and analyse the mechanisms responsible for their failure modes. We begin in Section~\ref{sec:ODE_Example} with a simple ordinary differential equation, where we introduce soft- and hard-constraint PINN formulations and study optimisation instabilities arising from competing loss terms. We then extend these ideas to time-dependent partial differential equations. In Section~\ref{sec:Heat_Equation}, we study diffusion-dominated systems through the heat equation, demonstrating that highly oscillatory solutions lead to representational failure caused by spectral bias, which can be mitigated using Fourier Feature embeddings. In Section~\ref{sec:Convection_Equation}, we consider transport-dominated systems through the convection equation, where increasing transport strength produces challenging optimisation landscapes. We show that curriculum learning substantially improves convergence and predictive performance in this regime.
+
+
+\section{Neural Networks: Multi-Layer Perceptrons}
+\label{sec:MLPs}
+Artificial neural networks are nonlinear function approximators capable of learning complex relationships between inputs and outputs. Throughout this work, we primarily employ multilayer perceptrons (MLPs), which are constructed from successive linear layers combined with nonlinear activation functions.
+
+Given an input vector $\mathbf{x}^{(0)} \in \mathbb{R}^d$, the affine transformation of the first layer is given by
+\begin{equation*}
+\mathbf{z}^{(1)}= W^{(1)}\mathbf{x}^{(0)}+\mathbf{b}^{(1)},
+\end{equation*}
+where
+\begin{equation*}
+W^{(1)} \in \mathbb{R}^{p \times d},
+\qquad
+\mathbf{b}^{(1)} \in \mathbb{R}^{p},
+\qquad
+\mathbf{z}^{(1)} \in \mathbb{R}^{p}.
+\end{equation*}
+This is then followed by a componentwise nonlinear activation
+\begin{equation*}
+\mathbf{x}^{(1)}=\sigma\!\left(\mathbf{z}^{(1)}\right),
+\end{equation*}
+The resulting vector $\mathbf{x}^{(1)} \in \mathbb{R}^p$ then serves as the input to the subsequent layer. Repeated compositions of affine transformations and nonlinear activations produce a deep neural network capable of approximating highly complex nonlinear functions. Under suitable assumptions on the activation function and network width, neural networks are universal approximators and can approximate a broad class of continuous functions arbitrarily well on compact domains.
+
+The neural network is fully determined by the collection of weights $W$ and biases $\mathbf{b}$ across all layers. We denote the complete set of trainable parameters by
+\begin{equation*}
+\theta=\left\{
+W^{(1)}, \dots, W^{(n)},\mathbf{b}^{(1)}, \dots, \mathbf{b}^{(n)}\right\}.
+\end{equation*}
+To determine suitable parameters, the network is trained by minimising a loss function which quantifies the discrepancy between the network predictions and the target values,
+\begin{equation*}
+\mathcal{L}(\theta)=\frac{1}{n}
+\sum_{i=1}^nl\!\left(N(\mathbf{x};\theta),y_i\right).
+\end{equation*}
+
+To minimise the loss function, the network parameters are updated using gradient descent according to
+\begin{equation*}
+\theta^{(k+1)}
+=
+\theta^{(k)}
+-
+\eta
+\nabla_\theta \mathcal{L}\big(\theta^{(k)}\big),
+\end{equation*}
+where $\eta$ denotes the learning rate and $k$ indexes the optimisation step.
+
+To minimise the loss function, we require derivatives of the loss with respect to the network parameters. These derivatives are computed by repeatedly applying the chain rule and propagating sensitivities backward through the network, forming the basis of the backpropagation algorithm. Modern machine-learning frameworks such as PyTorch implement this process using automatic differentiation (autograd), which dynamically constructs the computational graph during the forward pass and efficiently evaluates derivatives during optimisation. In practice, neural networks are trained using stochastic gradient-based optimisation methods, where gradients are approximated using mini-batches of training points. Throughout this work, optimisation is performed using the Adam optimiser, which combines momentum and adaptive learning rates to improve training stability and convergence.
+
+\section{Physics-Informed Neural Networks}
+\label{sec:PINNs}
+We now introduce how neural networks can be used to solve differential equations by introducing the general Physics-Informed Neural Network (PINN) framework described in Figure~\ref{fig:NN_diagram}. We consider a differential equation of the general form
+\begin{align*}
+\label{eqn:general_DE}
+\mathcal{N}[u(\mathbf{x})] &= f(\mathbf{x}),
+\qquad \mathbf{x} \in \Omega, \\
+\mathcal{C}[u(\mathbf{x})] &= g(\mathbf{x}),
+\qquad \mathbf{x} \in \Gamma.
+\end{align*}
+where $\mathbf{x}$ denotes the vector of independent variables. For an ODE, $\mathbf{x}=x$, while for a time-dependent PDE, such as the heat equation, $\mathbf{x}=(x,t)$. Here, $\mathcal{N}$ denotes the differential operator, $\Omega \subset \mathbb{R}^D$ is the computational domain, and $\Gamma$ denotes the set on which boundary and/or initial conditions are prescribed.
+
+
+We approximate the solution $u(\mathbf{x})$ using a deep neural network representation $u_\theta(\mathbf{x})$, parameterized by $\theta$. The parameters $\theta$ are determined by minimising a loss function constructed from the governing differential equation and associated boundary and initial conditions. The neural approximation is substituted into the differential operator to define the residual loss
+\begin{equation*}
+\mathcal{L}_r
+=
+\frac{1}{N_\Omega}
+\sum_{i=1}^{N_\Omega}
+\left[
+\mathcal{N}[u_\theta(\mathbf{x}_i)] - f(\mathbf{x}_i)
+\right]^2,
+\qquad \mathbf{x}_i \in \Omega,
+\end{equation*}
+where $\{\mathbf{x}_i\}_{i=1}^{N_\Omega}$ denotes the set of collocation points\footnote{In the PINN literature, collocation points refer to sampled points within the computational domain at which the differential-equation residual is evaluated during training.} sampled within the domain $\Omega$. This loss measures the extent to which the neural approximation satisfies the governing differential equation. Automatic differentiation as discussed in Section~\ref{sec:MLPs} is used to compute the required derivatives appearing in the differential operator.  
+
+In addition to satisfying the governing differential equation, the neural approximation must also satisfy the prescribed boundary and/or initial conditions on $\Gamma$. Within the PINN framework, these constraints may be enforced either softly through additional loss terms, or hard-coded directly into the trial solution.
+
+In the soft-constraint approach, the solution is approximated directly by the neural network. 
+\begin{equation*}
+    \hat{u}_\theta(\mathbf{x}) = N(\mathbf{x};\theta)
+\end{equation*}
+The boundary and initial conditions are enforced through
+additional penalty terms in the loss function rather than
+being satisfied exactly. For a generic constraint set
+$\Gamma_i \subseteq \Gamma$, the corresponding loss term is defined as
+\begin{equation*}
+\mathcal{L}_i
+=
+\frac{1}{N_{\Gamma_i}}
+\sum_{j=1}^{N_{\Gamma_i}}
+\left[
+\hat{u}_\theta(\mathbf{x}_j) - g_i(\mathbf{x}_j)
+\right]^2,
+\qquad
+\mathbf{x}_j \in \Gamma_i,
+\end{equation*}
+where $\{\mathbf{x}_j\}_{j=1}^{N_{\Gamma_i}}$ denotes the set of sampled points associated with the constraint set, $\Gamma_i$.
+The total soft-constraint loss is then given by
+\begin{equation*}
+\mathcal{L}_{\text{soft}}
+=
+\mathcal{L}_r
++
+\sum_i \gamma_i \mathcal{L}_i,
+\end{equation*}
+where $\mathcal{L}_i$ represents the individual constraint loss terms,
+and $\gamma_i \in \mathbb{R}$ are weighting coefficients controlling
+the relative importance of each constraint contribution.
+
+Alternatively, in the hard-constraint approach the boundaries may be enforced exactly by constructing a transformed trial solution of the form
+    \begin{equation*}
+        \bar{u}_\theta(\mathbf{x})= T(\mathbf{x}, N(\mathbf{x};\theta)),
+    \end{equation*} 
+where $T$ denotes a transformation of the neural network output chosen such that the prescribed boundary and/or initial conditions are satisfied exactly. Specific constructions of $T$ are discussed further in the sections following. The total loss therefore reduces to
+\begin{equation*}
+    \mathcal{L}_\text{hard}=\mathcal{L}_r,
+\end{equation*}
+To evaluate predictive accuracy, we additionally report the relative $L^2$ error between the neural approximation and the analytic solution,
+\begin{equation*}
+L^2_{\mathrm{rel}}
+=
+\frac{
+\|u_\theta - u\|_2
+}{
+\|u\|_2
+}.
+\end{equation*}
+
+The overall architectures of the soft- and hard-constraint approaches are illustrated in Figure~\ref{fig:NN_diagram}. In both cases, automatic differentiation is used to compute the derivatives required for the residual loss, while the neural network parameters are updated using a gradient-based optimisation method as detailed in Section~\ref{sec:MLPs}.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=\linewidth]{NN_diagram.pdf}
+    \caption{
+    Schematic illustration of the soft- and hard-constraint PINN formulations. In both approaches, the network parameters $N(\mathbf{x};\theta)$ are updated through the same gradient-based optimisation process.}
+    \label{fig:NN_diagram}
+\end{figure}
+
+
+\section{Physics-Informed Neural Networks for ODEs}
+\label{sec:ODE_Example}
+To illustrate the key components of the PINN framework, we consider the following Dirichlet boundary value problem
+\begin{align*}
+y''(x) &= -2,
+\qquad x \in \Omega=[0,1], \\
+y(0) &= y(1)=1,
+\end{align*}
+where the boundary set is given by $\Gamma=\{0,1\}$. This problem admits the exact solution
+\begin{equation*}
+y(x)=-x^2+x+1.
+\end{equation*}
+Throughout this section, the neural network approximation consists of a fully-connected multilayer perceptron with hyperbolic tangent activation functions. Unless otherwise stated, all experiments use a shallow network with a single hidden layer of width $20$, which is sufficient for representing the smooth quadratic solution considered here. A total of $200$ collocation points are sampled uniformly throughout the computational domain.
+
+\subsection{Soft-Constraint Formulation}
+Using the soft-constraint formulation, the solution is approximated by
+\begin{equation*}
+\hat{y}_\theta(x)=N(x;\theta).
+\end{equation*}
+The corresponding boundary loss is given by
+\begin{equation*}
+    \mathcal{L}_\text{BC} = \left(y(0) - y_\theta(0)\right)^2 + \left(y(1)-y_\theta(1)\right)^2.
+\end{equation*}
+Our residual loss in this case is given by 
+\begin{equation*}
+\mathcal{L}_r
+=
+\frac{1}{N_\Omega}
+\sum_{i=1}^{N_\Omega}
+\left[
+\frac{d^2 y_\theta}{dx^2}(x_i)+2
+\right]^2,
+\qquad x_i \in \Omega.
+\end{equation*}
+where $\{x_i\}_{i=1}^{N_\Omega}$ are collocation points sampled within $\Omega$.
+The full loss function is then
+    \begin{equation*}
+  \mathcal{L_{\text{soft}}}=\mathcal{L}_r+ \gamma \mathcal{L}_{\text{BC}},
+\end{equation*}
+
+\subsection{Failure Mode: Gradient Imbalance for Large $\gamma$}
+Although the present ODE is extremely simple and admits a smooth quadratic solution, it already exposes an important optimisation issue inherent to soft-constraint PINN formulations. In particular, the relative weighting between the residual and boundary-condition objectives can strongly influence optimisation stability. Figure~\ref{fig:gamma_comparison} shows that increasing $\gamma$ substantially slows convergence of the ODE residual loss. For large values of $\gamma$, oscillatory behaviour appears in the BC loss, indicating increasingly stiff optimisation dynamics caused by the heavily weighted boundary term. Similar behaviour is observed in the relative $L^2$ error during training (Appendix~\ref{sec:appendix_ODE_example}, Figure~\ref{fig:l2_gamma_comparison}). Final converged solutions for all methods are shown in Appendix~\ref{sec:appendix_ODE_example}, Figure~\ref{fig:gamma_converged_soln}.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=\linewidth]{gamma_comparison_loss_averaged.png}
+    \caption{Comparison of soft- and hard-constraint PINN training dynamics for different boundary-weight parameters $\gamma$. The left panel shows the interior ODE residual loss for both the soft- and hard-constraint formulations, while the right panel shows the boundary-condition loss for the soft-constraint formulations. Training was terminated using an early-stopping criterion defined by a change in loss smaller than $10^{-5}$ over 200 consecutive iterations. Each curve is averaged over five random seeds.}
+    \label{fig:gamma_comparison}
+\end{figure}
+
+The behaviour observed in Figure~\ref{fig:gamma_comparison} arises because optimisation dynamics are governed by the gradients of the loss terms rather than their magnitudes alone,
+\begin{equation*}
+\nabla_\theta \mathcal{L}
+=
+\nabla_\theta \mathcal{L}_r
++
+\gamma \nabla_\theta \mathcal{L}_{BC}.
+\end{equation*}
+Consequently, even when the boundary-condition loss becomes small, large values of $\gamma$ can still produce disproportionately large gradient contributions. Figure~\ref{fig:gradient_gamma_100} shows that the weighted boundary gradients repeatedly dominate the parameter updates, leading to stiff optimisation dynamics and slow convergence.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=\linewidth]{gamma_100_loss_and_gradient_norms_zoom.png}
+    \caption{Zoomed-in training diagnostics for a representative soft-constraint PINN run with fixed boundary weight $\gamma=1000$. The left panel shows the unweighted residual and boundary-condition losses, while the right panel shows the corresponding gradient norms entering the parameter update.}
+    \label{fig:gradient_gamma_100}
+\end{figure}
+
+
+\subsection{Extension 1: Annealing of Boundary Penalty Parameter}
+
+In the fixed-penalty formulation, the weighting parameter $\gamma$ must be selected manually and remains constant throughout training, even as the relative gradient scales evolve. This can lead to unstable optimisation dynamics when the boundary and residual objectives become highly imbalanced. To address this issue, we employ an adaptive annealing strategy inspired by \cite{annealing_gamma}, in which the boundary penalty parameter is updated dynamically using gradient statistics. At each update step, an instantaneous estimate of the penalty parameter is obtained by comparing the magnitude of the residual gradients with the mean boundary-gradient magnitude. The adaptive annealing procedure is summarised in Algorithm~\ref{alg:annealing}.
+
+\begin{algorithm}[h!]
+\caption{Adaptive annealing for the boundary-condition penalty}
+\label{alg:annealing}
+\footnotesize
+Initialise $\gamma=1$. \textbf{for} each optimisation step \textbf{do}
+
+\begin{enumerate}
+\setlength{\itemsep}{-1pt}
+\setlength{\parskip}{-1pt}
+
+    \item[(a)] Compute
+    \[
+    \hat{\gamma}
+    =
+    \frac{
+    \max_\theta |\nabla_\theta \mathcal{L}_r(\theta_n)|
+    }{
+    \operatorname{mean}_\theta |\nabla_\theta \mathcal{L}_{BC}(\theta_n)|
+    }.
+    \]
+
+    \item[(b)] Update the penalty parameter using
+    \[
+    \gamma
+    =
+    \beta \gamma + (1-\beta)\hat{\gamma}.
+    \]
+
+    \item[(c)] Update the network parameters via gradient descent
+    \[
+    \theta_{n+1}
+    =
+    \theta_n
+    -
+    \eta \nabla_\theta \mathcal{L}_r(\theta_n)
+    -
+    \eta \gamma \nabla_\theta \mathcal{L}_{BC}(\theta_n).
+    \]
+\end{enumerate}
+\textbf{end}
+
+The hyperparameters used throughout this work are $\eta=10^{-3}$ and $\beta=0.9$.
+\end{algorithm}
+
+Figure~\ref{fig:annealed_gamma_loss} shows that adaptive annealing maintains comparable gradient magnitudes between the residual and boundary losses throughout training. Unlike the fixed-penalty formulation in Figure~\ref{fig:gradient_gamma_100}, the weighted boundary gradients no longer dominate the optimisation dynamics, resulting in substantially smoother convergence. Since the underlying ODE is intentionally simple, the observed failure mode arises purely from optimisation imbalance rather than representational limitations of the neural network. In later sections, we investigate failure modes caused by the representational limitations of standard neural network architectures.
+
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{annealed_gamma_loss_gamma_gradients_mean.png}
+    \caption{Training dynamics for the soft-constraint PINN using adaptive annealing of the boundary-weight parameter $\gamma$. The left panel shows the evolution of the adaptive boundary penalty $\gamma$, initialised at $1$. The middle panel shows the unweighted interior ODE residual loss $\mathcal{L}_r$ and boundary-condition loss $\mathcal{L}_{BC}$ during training, while the right panel shows the gradient norms during training. The penalty parameter was updated every 10 iterations using gradient statistics and an exponential moving average with $\beta=0.9$. Training was terminated using an early-stopping criterion defined by a change in loss smaller than $10^{-5}$ over 200 consecutive iterations. Each curve is averaged over five random seeds.}
+    \label{fig:annealed_gamma_loss}
+\end{figure}
+
+
+
+\subsection{Hard-Constraint Formulation}
+We now consider two hard-constraint formulations for the present ODE. 
+The solution is approximated by
+\begin{equation*}
+    \bar{y}_{\theta}(x)=T(x,N(x;\theta)),
+\end{equation*}
+where
+\begin{equation*}
+T(x;\theta)
+=
+\begin{cases}
+1+x(1-x)N(x;\theta),
+&
+\text{\emph{multiplicative formulation}},
+\\[0.6em]
+N(x;\theta)
++(1-x)\big(1-N(0;\theta)\big)
++x\big(1-N(1;\theta)\big),
+&
+\text{\emph{corrective formulation}}.
+\end{cases}
+\end{equation*}
+
+For this introductory example, we focus on the \emph{corrective formulation}. The effect of different hard-constraint constructions is investigated further in later sections. Since the boundary conditions are satisfied exactly by construction, the loss reduces to
+\begin{equation*}
+  \mathcal{L_{\text{hard}}}=\mathcal{L}_r
+\end{equation*}
+The hard-constraint formulation removes the competing boundary-condition objective entirely. As shown in Figure~\ref{fig:gamma_comparison}, this produces substantially smoother and more stable optimisation behaviour for the present ODE problem. 
+While hard-constraints improve optimisation they reduce the architectural flexibility of the network because the transformation must be problem-specific. In later sections, we investigate more challenging PDEs where both soft- and hard-constraint formulations exhibit important failure modes.
+
+
+\section{Physics-Informed Neural Networks for PDEs}
+We now extend the previously introduced PINN framework to time-dependent partial differential equations, where the input vector becomes $\mathbf{x}=(x,t)$ with spatial coordinate $x$ and temporal coordinate $t$. Our broader motivation is the numerical solution of nonlinear PDEs such as Burgers' equation, which contains both diffusion and convection mechanisms. Rather than studying the full Burgers' equation directly, we instead investigate two canonical model problems that isolate these behaviours individually.
+
+To analyse diffusion-dominated dynamics, we first consider the heat equation, which exhibits smooth dissipative behaviour and provides a controlled setting for studying how PINNs approximate increasingly oscillatory solutions. We then study the convection equation, which isolates transport-dominated dynamics and allows us to investigate optimisation difficulties arising from strong advection effects. Together, these two benchmark problems provide insight into distinct failure modes of PINN formulations before considering more complex coupled systems.
+
+\section{Heat Equation}
+\label{sec:Heat_Equation}
+We consider the one-dimensional heat equation
+\begin{align*}
+u_t(x,t) &= \frac{1}{(n\pi)^2} u_{xx}(x,t), \qquad (x,t)\in \Omega=[0,1]\times[0,T], \\
+u(x,0) &= u_0(x)=\sin(n\pi x), \qquad n\in \mathbb{N}, \\
+u(0,t) &= u(1,t)=0.
+\end{align*}
+This problem admits the analytic solution
+\begin{equation*}
+u(x,t)=e^{-t}\sin(n\pi x).
+\end{equation*}
+Throughout this section, the neural network approximation consists of fully-connected multilayer perceptrons with hyperbolic tangent activation functions. Unless otherwise stated, all experiments use networks with three hidden layers of width $100$, following the baseline architecture used in \cite{fourier_features}. A total of $1000$ collocation points are sampled uniformly throughout the spatial-temporal domain and divided into interior, boundary, and initial-condition points.
+
+\subsection{Hard-Constraint Formulation}
+We now present two hard-constraint formulations for the heat equation. The solution is approximated by
+\begin{equation*}
+    \bar{u}_{\theta}(x,t) = T(x,t, N(x,t; \theta)),
+\end{equation*}
+where
+\begin{equation*}
+T(x,t;\theta)
+=
+\begin{cases}
+(1-t)\sin(n\pi x)
++
+t\,x(1-x)\,N(x,t;\theta),
+&
+\text{\emph{multiplicative formulation}},
+\\[.6em]
+\begin{aligned}
+&N(x,t;\theta)+\big(\sin(n\pi x)-N(x,0;\theta)\big)
+\\ &-xN(1,t;\theta)
+-(1-x)N(0,t;\theta)\\
+&+xN(1,0;\theta)
++(1-x)N(0,0;\theta),
+\end{aligned}
+&
+\text{\emph{corrective formulation}}.
+\end{cases}
+\end{equation*}
+The general \emph{corrective formulation} hard-constraint construction is shown in Appendix~\ref{sec:appendix_hard_constraints}. 
+
+Both formulations satisfy
+\begin{equation*}
+\bar{u}_\theta(x,0)=u_0(x), \qquad
+\bar{u}_\theta(0,t)=0, \qquad
+\bar{u}_\theta(1,t)=0,
+\end{equation*}
+exactly by construction. Therefore the optimisation problem reduces to minimising only the PDE residual,
+\begin{equation*}
+\mathcal{L}_{\mathrm{hard}}
+=
+\mathcal{L}_r
+=
+\frac{1}{N_\Omega}
+\sum_{i=1}^{N_\Omega}
+\left[
+\frac{\partial \bar{u}_\theta}{\partial t}(x_i,t_i)
+-
+\frac{1}{(n\pi)^2}
+\frac{\partial^2 \bar{u}_\theta}{\partial x^2}(x_i,t_i)
+\right]^2.
+\end{equation*}
+We now examine if different hard-constraint formulations result in different performance. In Table~\ref{tab:error_evaluation_n} we see that the choice of hard-constraint transformation can significantly influence both optimisation stability and computational cost. In particular, the \emph{corrective formulation} achieves improved accuracy for several values of $n$, but at substantially increased runtime due to the more complex automatic-differentiation graph and additional network evaluations required during optimisation. This motivates our decision to focus primarily on soft-constraint formulations in the remaining experiments, since they are more easily generalisable and do not depend on carefully designed problem-specific transformations.
+
+\subsection{Soft-Constraint Formulation}
+For the soft-constraint approach, the neural network approximation is written as
+\begin{equation*}
+\hat{u}_\theta(x,t)=N(x,t;\theta).
+\end{equation*}
+The total loss combines contributions from the PDE residual, boundary conditions, and initial condition,
+\begin{equation*}
+\mathcal{L}_{\text{soft}}
+=
+\mathcal{L}_r
++
+\gamma_{\mathrm{BC}}\mathcal{L}_{\mathrm{BC}}
++
+\gamma_{\mathrm{IC}}\mathcal{L}_{\mathrm{IC}},
+\end{equation*}
+where
+\begin{align*}
+\mathcal{L}_{\mathrm{BC}}
+&=
+\frac{1}{N_{\mathrm{BC}}}
+\sum_{i=1}^{N_{\mathrm{BC}}}
+\left[
+\hat{u}_\theta(0,t_i)^2
++
+\hat{u}_\theta(1,t_i)^2
+\right], \\
+\mathcal{L}_{\mathrm{IC}}
+&=
+\frac{1}{N_{\mathrm{IC}}}
+\sum_{i=1}^{N_{\mathrm{IC}}}
+\left[
+\hat{u}_\theta(x_i,0)-u_0(x_i)
+\right]^2.
+\end{align*}
+We also implement the annealing algorithm for dynamic $\gamma$ as presented in Algorithm~\ref{alg:annealing}. In Appendix~\ref{sec:appendix_soft_constrain_heat_equation}~, Figure\ref{fig:heat_eqn_gamma_combined} we examine with both manual $\gamma$ and annealing $\gamma$ solving the heat equation with $n=1$. We observe that annealing improves optimisation stability by balancing the relative magnitudes of the residual and constraint losses, leading to smoother training dynamics. However, for the present benchmark this does not significantly improve the final relative $L^2$ error. The annealing strategy is therefore best interpreted as an optimisation stabilisation technique rather than a mechanism for overcoming representational limitations. For this reason in the remaining sections we focus on the regular implementation of the soft-constraint formulation.
+
+
+\subsection{Failure Mode: Highly Oscillatory Solutions}
+Table~\ref{tab:error_evaluation_n} demonstrates a clear degradation in predictive accuracy across all PINN formulations as the oscillation frequency $n$ increases. Figure~\ref{fig:ff_heat_results} shows the performance of the soft-constraint PINN for $n=8$. Since the analytic solution contains the spatial mode $\sin(n\pi x)$, increasing $n$ produces increasingly high-frequency spatial structure that becomes progressively more difficult for standard multilayer perceptrons to represent accurately. 
+
+\begin{table}[h!]
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+
+\caption{
+Error evaluation of the proposed PINN formulations for increasing oscillation frequency $n$. 
+Corr. and Mult. denote the \emph{corrective} and \emph{multiplicative} hard-constraint formulations, respectively. All methods exhibit degraded performance as the solution becomes increasingly oscillatory.
+}
+\label{tab:error_evaluation_n}
+
+\begin{tabular}{clccc}
+\toprule
+$n$ &
+Constraint &
+Residual Error &
+Relative $L^2$ Error &
+Training Time (s) \\
+\midrule
+
+\multirow{3}{*}{1}
+& \hspace{2mm}Soft
+& $1.33 \times 10^{-3} \pm 6.55 \times 10^{-4}$
+& $6.29 \times 10^{-3} \pm 2.31 \times 10^{-3}$
+& $49.7 \pm 1.5$ \\
+
+& \hspace{2mm}Corr.
+& $2.12 \times 10^{-5} \pm 1.06 \times 10^{-5}$
+& $1.83 \times 10^{-3} \pm 2.43 \times 10^{-3}$
+& $121.0 \pm 0.9$ \\
+
+& \hspace{2mm}Mult.
+& $5.77 \times 10^{-6} \pm 2.12 \times 10^{-6}$
+& $4.40 \times 10^{-4} \pm 6.61 \times 10^{-5}$
+& $53.7 \pm 0.8$ \\
+
+\midrule
+
+% \multirow{3}{*}{2}
+% & \hspace{2mm}Soft
+% & $2.15 \times 10^{-2} \pm 1.11 \times 10^{-2}$
+% & $2.75 \times 10^{-2} \pm 3.99 \times 10^{-3}$
+% & $48.3 \pm 0.3$ \\
+
+% & \hspace{2mm}Corr.
+% & $4.22 \times 10^{-3} \pm 1.34 \times 10^{-3}$
+% & $1.09 \times 10^{-2} \pm 5.89 \times 10^{-3}$
+% & $121.4 \pm 0.3$ \\
+
+% & \hspace{2mm}Mult.
+% & $1.45 \times 10^{-3} \pm 1.73 \times 10^{-3}$
+% & $3.09 \times 10^{-2} \pm 4.97 \times 10^{-2}$
+% & $52.9 \pm 0.8$ \\
+
+% \midrule
+
+\multirow{3}{*}{4}
+& \hspace{2mm}Soft
+& $6.40 \times 10^{-2} \pm 1.79 \times 10^{-2}$
+& $9.05 \times 10^{-2} \pm 1.70 \times 10^{-2}$
+& $48.7 \pm 1.1$ \\
+
+& \hspace{2mm}Corr.
+& $4.53 \times 10^{-2} \pm 1.67 \times 10^{-3}$
+& $8.58 \times 10^{-2} \pm 3.69 \times 10^{-2}$
+& $122.1 \pm 0.9$ \\
+
+& \hspace{2mm}Mult.
+& $6.58 \times 10^{0} \pm 1.56 \times 10^{0}$
+& $1.88 \times 10^{0} \pm 3.25 \times 10^{-1}$
+& $52.2 \pm 0.3$ \\
+
+\midrule
+
+\multirow{3}{*}{8}
+& \hspace{2mm}Soft
+& $2.86 \times 10^{-1} \pm 1.82 \times 10^{-1}$
+& $8.60 \times 10^{-1} \pm 1.91 \times 10^{-1}$
+& $49.0 \pm 1.2$ \\
+
+& \hspace{2mm}Corr.
+& $2.84 \times 10^{2} \pm 1.31 \times 10^{2}$
+& $7.71 \times 10^{0} \pm 8.71 \times 10^{-1}$
+& $122.6 \pm 2.1$ \\
+
+& \hspace{2mm}Mult.
+& $4.82 \times 10^{2} \pm 8.80 \times 10^{1}$
+& $7.96 \times 10^{0} \pm 1.36 \times 10^{0}$
+& $52.6 \pm 1.2$ \\
+
+\bottomrule
+\end{tabular}
+\end{table}
+
+% \begin{table}[h!]
+% \centering
+% \footnotesize
+% \caption{Error evaluation of our models for different initial-condition frequencies $n$. In this table Hard BC 1 represents the \emph{corrective formulation} and Hard BC 2 the \emph{multiplicative formulation}}
+% \label{tab:error_evaluation_n}
+
+% \resizebox{\textwidth}{!}{%
+% \begin{tabular}{llcccccc}
+% \toprule
+
+% \multirow{2}{*}{\textbf{$n$}} &
+% \multirow{2}{*}{\textbf{Constraint}} &
+% \multicolumn{2}{c}{\textbf{Residual Error}} &
+% \multicolumn{2}{c}{\textbf{L2 Relative Error}} &
+% \multicolumn{2}{c}{\textbf{Training Time (s)}} \\
+
+% \cmidrule(lr){3-4}
+% \cmidrule(lr){5-6}
+% \cmidrule(lr){7-8}
+
+% & &
+% \textbf{Avg.} & \textbf{Std. Dev.} &
+% \textbf{Avg.} & \textbf{Std. Dev.} &
+% \textbf{Avg.} & \textbf{Std. Dev.} \\
+
+% \midrule
+
+% \multirow{3}{*}{1}
+% & Soft BC
+% & 1.33e-03 & 6.55e-04
+% & 6.29e-03 & 2.31e-03
+% & 49.68 & 1.49 \\
+
+% & Hard BC 1
+% & 2.12e-05 & 1.06e-05
+% & 1.83e-03 & 2.43e-03
+% & 121.01 & 0.86 \\
+
+% & Hard BC 2
+% & 5.77e-06 & 2.12e-06
+% & 4.40e-04 & 6.61e-05
+% & 53.69 & 0.79 \\
+
+% \midrule
+
+% \multirow{3}{*}{2}
+% & Soft BC
+% & 2.15e-02 & 1.11e-02
+% & 2.75e-02 & 3.99e-03
+% & 48.31 & 0.25 \\
+
+% & Hard BC 1
+% & 4.22e-03 & 1.34e-03
+% & 1.09e-02 & 5.89e-03
+% & 121.39 & 0.28 \\
+
+% & Hard BC 2
+% & 1.45e-03 & 1.73e-03
+% & 3.09e-02 & 4.97e-02
+% & 52.85 & 0.76 \\
+
+% \midrule
+
+% \multirow{3}{*}{4}
+% & Soft BC
+% & 6.40e-02 & 1.79e-02
+% & 9.05e-02 & 1.70e-02
+% & 48.66 & 1.11 \\
+
+% & Hard BC 1
+% & 4.53e-02 & 1.67e-03
+% & 8.58e-02 & 3.69e-02
+% & 122.13 & 0.86 \\
+
+% & Hard BC 2
+% & 6.58e+00 & 1.56e+00
+% & 1.88e+00 & 3.25e-01
+% & 52.20 & 0.27 \\
+
+% \midrule
+
+% \multirow{3}{*}{8}
+% & Soft BC
+% & 2.86e-01 & 1.82e-01
+% & 8.6e-01 & 1.91e-01
+% & 48.98 & 1.16 \\
+
+% & Hard BC 1
+% & 2.84e+02 & 1.31e+02
+% & 7.71e+00 & 8.71e-01
+% & 122.62 & 2.10 \\
+
+% & Hard BC 2
+% & 4.82e+02 & 8.80e+01
+% & 7.96e+00 & 1.36e+00
+% & 52.60 & 1.23 \\
+
+% \bottomrule
+% \end{tabular}%
+% }
+% \end{table}
+
+
+One explanation for this behaviour is the phenomenon of spectral bias in neural networks \cite{NTK}. Spectral bias can be understood through the Neural Tangent Kernel (NTK) framework introduced in \cite{NTK}. In the infinite-width limit, gradient-descent training of neural networks can be approximated by kernel regression under a fixed kernel known as the Neural Tangent Kernel, which characterises how changes in the network parameters influence correlations between different input points during training. The eigenfunctions of this kernel determine the functional modes learned during optimisation, while the corresponding eigenvalues determine their convergence rates. For standard multilayer perceptrons, high-frequency components are associated with relatively small NTK eigenvalues and are therefore learned significantly more slowly than smooth low-frequency components. This induces a strong bias toward smooth approximations during training. 
+
+For PINNs, this issue becomes even more severe because the network is not trained against dense labelled solution data throughout the computational domain. Instead, training is driven through minimisation of the PDE residual together with enforcement of boundary and initial conditions. As a result, many smooth functions can partially minimise the loss while failing to accurately reproduce the true oscillatory solution. Gradient-based optimisation therefore tends to converge toward overly smooth approximations, particularly for PDEs containing high-frequency or multi-scale structure. This effect becomes increasingly pronounced for the heat equation as the oscillation frequency n increases, explaining the degradation in predictive accuracy observed in Table~\ref{tab:error_evaluation_n}. This is consistent with findings of \cite{Stiff_Fail}. In particular, the standard PINN shown in Figure~\ref{fig:ff_heat_crosscuts} converges toward a smooth approximation that captures the global decay behaviour of the heat equation while failing to recover the local oscillatory structure.
+
+
+\subsection{Extension 2: Fourier Features}
+To mitigate this limitation, \cite{Fourier_Features_Foundation} introduced Fourier Feature embeddings for general neural networks which was later applied to PINNs in \cite{fourier_features}. Fourier Feature embeddings refer to a random Fourier map $\gamma$ defined as 
+\begin{equation*}
+    \gamma(v) = \begin{bmatrix}
+\cos(\mathbf{B}v) \\
+\sin(\mathbf{B}v)
+\end{bmatrix},
+\end{equation*}
+where each entry in $\mathbf{B}\in \mathbb{R}^{m \times d}$ is sampled from a Gaussian distribution $B_{ij} \sim \mathcal{N}(0,\sigma^2)$ and $\sigma>0$ is a user-specified hyper-parameter. Then Fourier Features network is constructed by mapping the input using $\gamma$ which is then passed through the conventional fully connected neural network. The Fourier Feature embeddings modify the NTK eigenspectrum by introducing oscillatory basis functions directly into the network representation. In particular, the Fourier scale parameter $\sigma$ controls the characteristic frequency of the dominant NTK eigenfunctions, enabling the network to learn higher-frequency components much more effectively.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=1\linewidth]{Fouier_Feature_Diagram2.pdf}
+    \caption{Architecture of the proposed Fourier Feature method.}
+    \label{fig:Fouried_Features_Diagram}
+\end{figure}
+
+For oscillatory heat equations, spatial and temporal behaviour occur on very different frequency scales. In particular, the solution
+\begin{equation*}
+u(x,t)=e^{-t}\sin(8\pi x)
+\end{equation*}
+contains highly oscillatory spatial structure together with smooth temporal decay. Following \cite{fourier_features}, we therefore employ a spatio-temporal Fourier Feature architecture in which the spatial and temporal coordinates are embedded separately.
+
+The spatial coordinate $x$ is mapped using a high-frequency Fourier embedding
+\begin{equation*}
+\gamma_x(x)
+=
+\begin{bmatrix}
+\cos\!\left(2\pi \mathbf{B}_x x\right) \\
+\sin\!\left(2\pi \mathbf{B}_x x\right)
+\end{bmatrix},
+\end{equation*}
+while the temporal coordinate $t$ is mapped using a lower-frequency embedding
+\begin{equation*}
+\gamma_t(t)
+=
+\begin{bmatrix}
+\cos\!\left(2\pi \mathbf{B}_t t\right) \\
+\sin\!\left(2\pi \mathbf{B}_t t\right)
+\end{bmatrix},
+\end{equation*}
+where the entries of $\mathbf{B}_x$ and $\mathbf{B}_t$ are sampled independently from $\mathcal{N}(0,\sigma_x^2)$ and $\mathcal{N}(0,\sigma_t^2)$, respectively.
+ 
+The resulting spatial and temporal feature vectors are passed independently through shared multilayer perceptron layers to produce hidden representations $H_x$ and $H_t$. These representations are then merged using point-wise multiplication,
+\begin{equation*}
+H(x,t)=H_x(x)\odot H_t(t),
+\end{equation*}
+before being mapped through a final linear layer to the network output.
+The new architecture does not introduce any additional trainable parameters compared
+to conventional PINN models, it can therefore serve as a drop-in replacement for conventional fully-connected architectures without substantially increasing the computational cost.
+
+
+In Figure~\ref{fig:ff_heat_results} we visualise the results of this Fourier embedding for $n=8$. We solve the heat equation using the network $u_\theta$ with the proposed spatio-temporal architecture from Figure~\ref{fig:Fouried_Features_Diagram}. Throughout this experiment, we use $100$ Fourier Features for both the spatial and temporal embeddings, resulting in a 200-dimensional sinusoidal representation for each coordinate. We set $\sigma_x = 4$ and $\sigma_t = 1$, reflecting the fact that the solution contains significantly higher spatial frequencies than temporal frequencies. 
+
+Figure~\ref{fig:ff_heat_crosscuts} demonstrates that the standard PINN struggles to accurately reconstruct the highly oscillatory spatial structure of the solution, producing overly smooth approximations characteristic of spectral bias in fully-connected neural networks. In contrast, the proposed Fourier Feature PINN is able to closely match the analytic solution across all reported time instances. This improvement is also reflected in the optimisation dynamics shown in Figure~\ref{fig:ff_heat_losses}. The Fourier Feature architecture converges more rapidly and achieves significantly lower training losses compared to the standard PINN formulation.
+
+The quantitative improvements are further confirmed in Table~\ref{tab:ff_pinn_results}. Averaged across five random seeds, the Fourier Feature PINN reduces the mean relative $L^2$ error from $8.6\times10^{-1}$ to $1.42\times10^{-2}$, while simultaneously decreasing the final PDE residual loss by several orders of magnitude.
+
+\begin{table}[h!]
+\centering
+\caption{Comparison of standard and Fourier Feature PINNs over five random seeds.}
+\label{tab:ff_pinn_results}
+\begin{tabular}{lcc}
+\toprule
+Model & Final PDE Loss & Relative $L^2$ Error \\
+\midrule
+Plain PINN
+& $2.86 \times 10^{-1} \pm 1.82 \times 10^{-1}$
+& $8.60 \times 10^{-1} \pm 1.91 \times 10^{-1}$ \\
+Fourier Feature PINN
+& $6.29 \times 10^{-5} \pm 3.23 \times 10^{-5}$
+& $1.42 \times 10^{-2} \pm 7.19 \times 10^{-3}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h!]
+    \centering
+
+    \begin{subfigure}{\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{Fourier_features_heat_soln.png}
+        \caption{Cross-sections of the predicted solutions at different times.}
+        \label{fig:ff_heat_crosscuts}
+    \end{subfigure}
+        \begin{subfigure}{\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{fourier_features_heat.png}
+        \caption{Training losses for the standard PINN and the spatio-temporal Fourier Feature PINN on the oscillatory heat equation. }
+        \label{fig:ff_heat_losses}
+    \end{subfigure}
+    \caption{Comparison of standard PINNs and spatio-temporal Fourier Feature PINNs for the oscillatory heat equation. We plot the mean prediction and mean loss averaged over 5 different seeds. Each model is trained on a total of $1250$ epochs.}
+    \label{fig:ff_heat_results}
+\end{figure}
+
+
+These results support the hypothesis that Fourier Feature embeddings mitigate the spectral bias of standard multilayer perceptrons by introducing high-frequency basis functions directly into the network representation, thereby enabling significantly improved learning of oscillatory PDE solutions.
+
+
+\section{Convection Equation}
+\label{sec:Convection_Equation}
+We now consider the one-dimensional linear convection equation
+\begin{align*}
+u_t(x,t) + \beta u_x(x,t) &= 0,
+\qquad (x,t)\in \Omega=[0,2\pi]\times[0,T],
+\\
+u(x,0) &= u_0(x)=\sin(x),
+\\
+u(0,t) &= u(2\pi,t).
+\end{align*}
+The periodic boundary condition reflects the transport nature of the problem and enforces continuity of the solution across the spatial domain boundaries.
+Using the method of characteristics, the analytic solution is given by
+\begin{equation*}
+u(x,t)=\sin(x-\beta t).
+\end{equation*}
+This equation describes pure advection of the initial wave profile with constant transport velocity $\beta$ and no diffusion or dissipation. Unless otherwise stated, all experiments in this section use multilayer perceptrons with four hidden layers of width $50$ and $\tanh$ activation functions, following the baseline architecture used in \cite{Curriculum_Learning}. A total of $1000$ collocation points are sampled uniformly throughout the interior domain, while $256$ initial-condition points and $100$ boundary-condition points are sampled along the corresponding constraint sets.
+
+Using the same framework from Figure~\ref{fig:NN_diagram}, the neural network approximation is written as
+\begin{equation*}
+\hat{u}_\theta(x,t)=N(x,t;\theta).
+\end{equation*}
+The total loss combines contributions from the PDE residual, boundary conditions, and initial condition,
+\begin{equation*}
+\mathcal{L}_{\text{soft}}
+=
+\mathcal{L}_r
++
+\gamma_{\mathrm{BC}}\mathcal{L}_{\mathrm{BC}}
++
+\gamma_{\mathrm{IC}}\mathcal{L}_{\mathrm{IC}},
+\end{equation*}
+where
+\begin{align*}
+\mathcal{L}_{\mathrm{BC}}
+&=
+\frac{1}{N_{\mathrm{BC}}}
+\sum_{i=1}^{N_{\mathrm{BC}}}
+\left[
+u_\theta(0,t_i)
+-
+u_\theta(2\pi,t_i)
+\right]^2, \\
+\mathcal{L}_{\mathrm{IC}}
+&=
+\frac{1}{N_{\mathrm{IC}}}
+\sum_{i=1}^{N_{\mathrm{IC}}}
+\left[
+u_\theta(x_i,0)-u_0(x_i)
+\right]^2, \\
+\mathcal{L}_r
+&= 
+\frac{1}{N_\Omega}
+\sum_{i=1}^{N_\Omega}
+\left[
+\frac{\partial u_\theta}{\partial t}(x_i,t_i)
++
+\beta
+\frac{\partial u_\theta}{\partial x}(x_i,t_i)
+\right]^2.
+\end{align*}
+
+\subsection{Failure Mode: Large Transport Coefficients}
+In Figure~\ref{fig:Failure_mode_convection}, the PINN accurately approximates the solution for small values of $\beta$, achieving low relative $L^2$ error. However, as $\beta$ increases, the error grows rapidly and the network progressively fails to propagate the solution accurately through time. For large transport coefficients, the PINN is still able to satisfy the periodic boundary conditions, but the interior solution deteriorates beyond a certain timestep, indicating an optimisation failure rather than a violation of the imposed constraints.
+
+To further investigate this behaviour, we analyse the corresponding loss landscapes in Figure~\ref{fig:Failure_mode_convection}. For small $\beta$, the loss surface is relatively smooth and characterised by a well-defined basin surrounding the minimum. In contrast, for $\beta = 30$, the landscape appears to become significantly more irregular and non-convex, containing sharp curvature and complex geometry. These observations suggest that the failure mechanism differs fundamentally from the oscillatory heat equation studied previously. In the heat equation, the dominant issue was representational spectral bias, where the network struggled to capture high-frequency structure. In contrast, the convection problem appears to remain representable by the network, but becomes increasingly difficult to optimise as $\beta$ increases. The highly irregular loss landscapes observed for large $\beta$ indicate that the optimisation problem becomes substantially more challenging, leading to unstable training dynamics and poor convergence behaviour.
+
+\begin{figure}[h!]
+    \centering
+    \begin{subfigure}{\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{Convection_PINN_increasing_Beta_random.png}
+        \caption{Relative error with increasing $\beta$}
+        \label{fig:increasing_beta}
+    \end{subfigure}
+    \begin{subfigure}{\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{Loss_Landscapes_Convection.png}
+        \caption{ Loss Landscapes with increasing $\beta$}
+        \label{fig:Loss_landscape}
+    \end{subfigure}
+    \caption{Failure modes of standard PINNs for convection-dominated transport problems. The first row plots the relative error and solution behaviour for the convection equation as the transport coefficient $\beta$ increases. The second row is Loss-landscape visualisation for the convection PINN under increasing transport strength $\beta$. The landscapes are computed using perturbations along the two dominant Hessian eigenvectors of the trained network parameters. All models are trained for $12500$ epochs and $\gamma_\text{BC} = \gamma_\text{IC} = 1$.}
+    \label{fig:Failure_mode_convection}
+\end{figure}
+
+
+\subsection{Extension 3: Curriculum Learning}
+Such optimisation difficulties are common in physics-informed learning problems, where the loss function is defined through PDE residual constraints rather than direct supervised targets. To address this issue, we implement a curriculum learning strategy, in which the network is progressively trained on problems of increasing difficulty within a single training process \cite{Fail_high_Beta, Curriculum_Learning}. The central idea is to guide the optimisation toward a favourable region of parameter space before introducing more challenging regimes.
+In our implementation, the network is initially trained using small transport coefficients, where the optimisation landscape is relatively smooth and convergence is stable. The transport coefficient $\beta$ is then gradually increased throughout training until the target convection-dominated regime, $\beta=30$, is reached.
+
+Figure~\ref{fig:curriculum_learning} demonstrates that curriculum learning improves the optimisation behaviour of the PINN for convection-dominated transport problems. Compared to standard training, the curriculum strategy produces significantly more accurate solutions and considerably smoother optimisation trajectories throughout training. 
+
+\begin{figure}[h!]
+    \centering
+    \begin{subfigure}{\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{curriculum_learning_beta_30_mean.png}
+        \caption{Curriculum regularisation for convection-dominated transport}
+        \label{fig:curriculum}
+    \end{subfigure}
+    \begin{subfigure}{\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{curriculum_learning_beta_30_mean_loss.png}
+        \caption{Training dynamics for curriculum and standard PINNs}
+        \label{fig:curriculum_loss}
+    \end{subfigure}
+    \caption{Curriculum-learning strategy for improving PINN optimisation on convection-dominated problems with $\beta = 30$. 
+    The first row illustrates the curriculum-training schedule together with the resulting PINN predictions. The second row compares the optimisation dynamics of standard training (left) and curriculum training (right) through the total loss and relative $L^2$ error histories. For the curriculum plots we plot the mean prediction and mean loss averaged over 5 different seeds. Vertical dashed lines indicate curriculum-stage transitions. All models are trained on a total of $25000$ epochs or $2500$ epochs per curriculum-stage and $\gamma_\text{BC} = \gamma_\text{IC} = 1$.}
+    \label{fig:curriculum_learning}
+\end{figure}
+
+The quantitative improvements are reported in Table~\ref{tab:curriculum_comparison}. While the standard PINN achieves a relative $L^2$ error exceeding $1.0$, curriculum training reduces the average error to $3.38\times10^{-1}$ across five random seeds. Interestingly, the curriculum PINN achieves improved predictive accuracy despite exhibiting a larger average residual loss, suggesting that lower PDE residuals do not necessarily correspond to improved global solution accuracy in convection-dominated regimes. Nevertheless, the relatively large standard deviations indicate that optimisation remains sensitive to both the curriculum schedule and random initialisation, consistent with observations reported in \cite{Curriculum_Learning}. Although curriculum learning improves training stability and predictive performance, it does not completely resolve the optimisation challenges associated with high-transport PINN problems.
+
+\begin{table}[h!]
+\centering
+\caption{
+Comparison of standard and curriculum-trained PINNs. 
+The standard PINN result corresponds to a single representative run, while the curriculum PINN results are averaged over five random seeds.}
+\label{tab:curriculum_comparison}
+\begin{tabular}{lcc}
+\toprule
+Method & Residual Loss & Relative $L^2$ Error \\
+\midrule
+Plain PINN
+& $2.15 \times 10^{-3}$
+& $1.37 \times 10^{0}$ \\
+Curriculum PINN
+& $1.55 \times 10^{-2} \pm 2.20 \times 10^{-2}$
+& $3.38 \times 10^{-1} \pm 1.50 \times 10^{-1}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Discussion}
+
+In this work, we investigated several failure modes arising in physics-informed neural networks for differential equations. We first showed that optimisation behaviour can depend strongly on the PINN formulation itself. In soft-constraint formulations, competing loss terms can produce highly imbalanced gradients, leading to unstable optimisation dynamics. We showed that adaptive annealing improves optimisation stability by dynamically balancing these gradient contributions, while hard-constraint formulations remove the competing objectives entirely through analytic constraint enforcement.
+
+We then investigated failure modes that persist across different formulations. For diffusion-dominated systems represented by the heat equation, the dominant limitation arose from spectral bias, where neural networks struggle to represent highly oscillatory solutions. Fourier Feature embeddings substantially improved performance in this regime by introducing high-frequency basis functions directly into the network representation. In contrast, for transport-dominated systems represented by the convection equation, the dominant issue was optimisation complexity rather than representational expressivity. As the transport coefficient increased, the loss landscapes became increasingly irregular and non-convex, leading to unstable optimisation trajectories and poor convergence behaviour. Curriculum learning improved optimisation stability by progressively training the network on problems of increasing difficulty.
+
+Overall, these results demonstrate that PINN failure modes depend strongly on both the underlying PDE structure and the chosen network formulation. Future work includes investigating combinations of the methods considered here, as well as more adaptive collocation-point sampling strategies during training as introduced in \cite{Sampling}.
+
+
+
+
+\bibliographystyle{plain} 
+\newpage
+\bibliography{refs}
+
+\newpage
+\appendix
+
+\section{Appendix}
+\subsection{ODE Example}
+\label{sec:appendix_ODE_example}
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.7\linewidth]{gamma_comparison_l2_averaged.png}
+    \caption{Evolution of the relative $L^2$ error during training for different boundary-weight parameters $\gamma$. Same set-up as in Figure~\ref{fig:gamma_comparison} were used. }
+    \label{fig:l2_gamma_comparison}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.7\linewidth]{converged_gamma_comparison_soln.png}
+    \caption{Comparison of the converged PINN solutions for different boundary-weight parameters $\gamma$, together with the hard-constraint formulation and the analytic solution. All models used the same neural network architecture described in Figure~\ref{fig:gamma_comparison}.}
+    \label{fig:gamma_converged_soln}
+\end{figure}
+
+% \begin{figure}[h!]
+%     \centering
+%     \includegraphics[width=\linewidth]{annealed_gamma_l2_and_solution_mean.png}
+%     \caption{Supporting results for the soft-constraint PINN using adaptive annealing of the boundary-weight parameter $\gamma$. The left panel shows the relative $L^2$ error during training, while the right panel compares the final predicted solution with the exact solution $y(x)=-x^2+x+1$. The neural network consisted of a single hidden layer with width 20 and was trained using 200 evenly spaced collocation points. The penalty parameter was updated every 10 iterations using gradient statistics and an exponential moving average with $\beta=0.9$. Training was terminated using an early-stopping criterion defined by a change in loss smaller than $10^{-5}$ over 200 consecutive iterations. Each curve is averaged over five random seeds.}
+%     \label{fig:annealed_gamma_l2_soln}
+% \end{figure}
+
+
+\subsection{Soft-Constraint Heat Equation}
+\label{sec:appendix_soft_constrain_heat_equation}
+
+\begin{figure}[H]
+    \centering
+
+    \begin{subfigure}{\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{normal_gamma_vs_annealed_gamma_heat_eqn.png}
+        \caption{Training losses and relative $L^2$ error during optimisation.}
+        \label{fig:gamma_vs_annealed_heat}
+    \end{subfigure}
+
+    \vspace{0.5cm}
+
+    \begin{subfigure}{\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{heat_eqn_crosscuts_gamma.png}
+        \caption{Cross-sections of the learned heat-equation solutions at selected times.}
+        \label{fig:heat_eqn_gamma_crosscuts}
+    \end{subfigure}
+
+    \caption{Comparison of fixed and annealed penalty formulations for the heat-equation PINN. Both models used a fully connected MLP with 3 hidden layers of width 100 and $\tanh$ activation functions. The fixed-penalty formulation used $\gamma=20$, while the annealed formulation employed adaptive penalty updates with $\beta=0.9$, updates every 20 iterations. Results are averaged over five random seeds.}
+    \label{fig:heat_eqn_gamma_combined}
+\end{figure}
+
+
+% \begin{figure}[H]
+%     \centering
+%     \includegraphics[width=0.55\linewidth]{penalty_evolution_annealed_heat_eqn.png}
+%     \caption{Evolution of the adaptive penalty weights during training for the heat-equation PINN. The network architecture consisted of a fully connected MLP with 3 hidden layers of width 50 and $\tanh$ activation functions. The annealing scheme used $\beta=0.9$, updated the penalties every 20 iterations, and applied clipping within the interval $[10^{-1},10^{6}]$. Results are averaged over five random seeds.}
+%     \label{fig:penalty_evolution}
+% \end{figure}
+
+
+\subsection{General Hard-Constraint Constructions}
+\label{sec:appendix_hard_constraints}
+
+This appendix summarises the general hard-constraint constructions used throughout this work for partial differential equations.
+
+Consider a time-dependent PDE on
+\[
+(x,t)\in[a,b]\times[0,T],
+\]
+with boundary conditions
+\[
+u(a,t)=u_L,
+\qquad
+u(b,t)=u_R,
+\]
+and initial condition
+\[
+u(x,0)=u_0(x).
+\]
+
+The more general \emph{corrective formulation} used in this work is
+\begin{align*}
+\bar{u}_\theta(x,t)
+={}&
+N(x,t;\theta)
++\big(u_0(x)-N(x,0;\theta)\big)
++\frac{b-x}{b-a}\big(u_L-N(a,t;\theta)\big)
+\nonumber\\
+&
++\frac{x-a}{b-a}\big(u_R-N(b,t;\theta)\big)
+-\frac{b-x}{b-a}\big(u_0(a)-N(a,0;\theta)\big)
+\nonumber\\
+&
+-\frac{x-a}{b-a}\big(u_0(b)-N(b,0;\theta)\big).
+\end{align*}
+This construction satisfies
+\[
+\bar{u}_\theta(x,0)=u_0(x),
+\qquad
+\bar{u}_\theta(a,t)=u_L,
+\qquad
+\bar{u}_\theta(b,t)=u_R,
+\]
+exactly by construction.
+
+
+\end{document}

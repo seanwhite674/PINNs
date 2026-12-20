@@ -1,6 +1,6 @@
 # Numerical Solution of Differential Equations Using Physics-Informed Neural Networks
 
-**Seán White** — M.Sc. Scientific Computing Case Study (Lecturer: Dr Kathryn Gillow), Mathematical Institute, University of Oxford (**Distinction**) · PhD in Machine Learning, Imperial College London
+> Repository for my **Distinction** M.Sc. Scientific Computing case study in Mathematical Modelling and Scientific Computing at the University of Oxford.
 
 A systematic empirical study diagnosing **three fundamental failure modes** of Physics-Informed Neural Networks (PINNs) — **optimisation gradient imbalance**, **spectral bias**, and **non-convex transport loss landscapes** — across canonical ODE and PDE benchmarks, paired with targeted algorithmic remedies implemented in PyTorch.
 

@@ -2,6 +2,8 @@
 
 > Repository for my Scientific Computing case study completed as part of my M.Sc. in Mathematical Modelling and Scientific Computing at the University of Oxford, in which I received a **Distinction**.
 
+📄 **[Read the full paper (PDF)](docs/paper.pdf)**
+
 A systematic empirical study diagnosing **three fundamental failure modes** of Physics-Informed Neural Networks (PINNs) — **optimisation gradient imbalance**, **spectral bias**, and **non-convex transport loss landscapes** — across canonical ODE and PDE benchmarks, paired with targeted algorithmic remedies implemented in PyTorch.
 
 ---
@@ -103,6 +105,7 @@ Ramping the transport velocity linearly from $\beta = 1$ to $\beta = 30$ (25,000
 │   ├── 07_convection_curriculum_learning.ipynb      # Curriculum learning sweep up to beta=30
 │   └── 08_burgers_fdm_vs_pinn.ipynb                 # Viscous Burgers' FDM vs PINN comparison
 ├── assets/                     # Curated figures rendered in this README
+├── docs/                       # Compiled paper PDF
 ├── Paper/                      # Full Oxford M.Sc. case study LaTeX source & benchmark tables
 ├── pyproject.toml
 └── requirements.txt

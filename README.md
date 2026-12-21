@@ -2,7 +2,7 @@
 
 > Repository for my Scientific Computing case study completed as part of my M.Sc. in Mathematical Modelling and Scientific Computing at the University of Oxford, in which I received a **Distinction**.
 
-📄 **[Read the full paper (PDF)](docs/paper.pdf)**
+📄 **[Read the full report (PDF)](https://seanwhite674.github.io/docs/pinns-failure-modes-report.pdf)**
 
 A systematic empirical study diagnosing **three fundamental failure modes** of Physics-Informed Neural Networks (PINNs) — **optimisation gradient imbalance**, **spectral bias**, and **non-convex transport loss landscapes** — across canonical ODE and PDE benchmarks, paired with targeted algorithmic remedies implemented in PyTorch.
 
